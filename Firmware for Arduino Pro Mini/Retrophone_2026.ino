@@ -1,4 +1,4 @@
-// Whizzbizz.com - Arnoud van Delden - July 2023 ~ July 2025 ~ April 2026
+// Whizzbizz.com - Arnoud van Delden - July 2023 ~ July 2025 ~ April 2026 ~ October 2026 ~ December 2026
 //
 // This sketch is a further development of my project found at https://www.whizzbizz.com/en/gpo746-t65-rotary-dial-phone-mp3-wav-player
 // that needed modification of a Dutch PTT T65 rotary dial phone or a contemporary retro-model GPO746 dial telephone
@@ -31,35 +31,38 @@
 #include "SoftwareSerial.h"
 #include "DFRobotDFPlayerMini.h"
 
-//#define DEBUG          // Outcomment for production...
+//#define DEBUG            // Outcomment for production...
+#define DO_DTMF            // Outcomment of there is no MT8870 chip assembled...
+#define DO_FILECHECK       // Enable if busy tone must be played when audio file is not found. This must be audio fragment 2 on the SD-card.
+// #define DO_FLASH        // Only useful if green ground wire is on clamp 2 of the T65 (or clamp 13 of the SSB 51553) and in the RJ9 cable
+// #define DO_ANALOG_BUSY  // Read MP3 player 'busy' not digitally from D12 but analog from A6
 
-#define DO_FILECHECK     // Enable if busy tone must be player when audio file is not found. This must be audio fragment 2 on the SD-card.
+#define BlinkTime 10000     // Blink time of the yellow LED during the dial phase
+#define PULSE_SEPARATION 30 // Separation time between individual pulses while pulse dialing (may be slightly increased during DEBUG)
+#define DIAL_TIMEOUT 350    // Dial time out after last pulse when the dial phase is considered done
 
-// #define DO_FLASH      // Only useful if green ground wire is on clamp 2 of the T65 (or clamp 13 of the SSB 51553) and in the RJ9 cable
-//#define DO_ANALOG_BUSY // Read MP3 player 'busy' not digtally from D12 but analog from A6
+#define input_hook     3    // Receiver picked up: hook off (HIGH active)
+#define input_pulse    4    // Rotary dial pulses (HIGH active)
 
-#define BlinkTime 10000
-
-#define input_hook     3 // Receiver picked up: hook off (HIGH active)
-#define input_pulse    4 // Rotary dial pulses (HIGH active)
-
-#define input_std      5 // DTMF StD, DTMF tone stable
-#define input_q1       6 // DTMF Q1
-#define input_q2       7 // DTMF Q2
-#define input_q3       8 // DTMF Q3
-#define input_q4       9 // DTMF Q4
+#ifdef DO_DTMF
+#define input_std      5    // DTMF StD, DTMF tone stable
+#define input_q1       6    // DTMF Q1
+#define input_q2       7    // DTMF Q2
+#define input_q3       8    // DTMF Q3
+#define input_q4       9    // DTMF Q4
+#endif
 
 // These two are optional, may not be placed on the pcb (and R13 left out)
-#define set_button    14 // Util/Config button (HIGH active)
-#define led_config    15 // Util/Config LED: used to flash pulses or decoded DTMF (HIGH active)
+#define set_button    14    // Util/Config button (HIGH active)
+#define led_config    15    // Util/Config LED: used to flash pulses or decoded DTMF (HIGH active)
 
 // These are always there...
-#define led_dial_play 16 // Yellow Hook/Dial LED: lit on hook-off, flashes when dialing (LOW active)
-#define led_playing   17 // Green LED: lit when music is played (LOW active)
+#define led_dial_play 16    // Yellow Hook/Dial LED: lit on hook-off, flashes when dialing (LOW active)
+#define led_playing   17    // Green LED: lit when music is played (LOW active)
 
 #ifdef DO_FLASH
 // A (yet) unsolved mystery: using analog input A7 will HANG the MP3Player! Using D13 instead...
-#define input_flash   13 // Green ground wire in phone must be on clamp 2 (for T65) or clamp 13 (SSB 51553) and in the RJ9 cable
+#define input_flash   13    // Green ground wire in phone must be on clamp 2 (for T65) or clamp 13 (SSB 51553) and in the RJ9 cable
 #endif
 
 // Busy/Playing signal from DFPlayer Mini (digital HIGH is active) is NOT used/read anymore...
@@ -95,12 +98,12 @@ int gpioStatePulse;
 int hookSwitchState;
 int setButtonState;
 
-#ifdef DO_FILECHECK
-int firstFolderNr = -1;
 uint8_t nrFilesInFolder[20]; // Limited to max 10
-int nrFiles;
 int nrFolders;
 uint8_t folderNr;
+#ifdef DO_FILECHECK
+int firstFolderNr = -1;
+int nrFiles;
 #endif
 
 int bankNr = 0;
@@ -116,14 +119,18 @@ void setup() {
   Serial.begin(38400);
 
   // A (yet) unsolved mystery: using analog input A7 will HANG the MP3Player! Using D13 instead...
-  pinMode(input_std, INPUT);
-  pinMode(input_q1, INPUT);
-  pinMode(input_q2, INPUT);
-  pinMode(input_q3, INPUT);
-  pinMode(input_q4, INPUT);
+  #ifdef DO_DTMF
+    pinMode(input_std, INPUT);
+    pinMode(input_q1, INPUT);
+    pinMode(input_q2, INPUT);
+    pinMode(input_q3, INPUT);
+    pinMode(input_q4, INPUT);
+  #endif
+  
   #ifdef MONITOR_BUSY
     pinMode(input_busy, INPUT);
   #endif
+
   pinMode(input_pulse, INPUT);
   pinMode(input_hook, INPUT);
   #ifdef DO_FLASH
@@ -136,6 +143,11 @@ void setup() {
 
   #ifdef DEBUG
     Serial.println(F("Retrophone Basic 2026"));
+  #ifdef DO_DTMF
+    Serial.println(F("Be sure a MT8870 chip, crystal, C1, C6, R6, R9 and R11 are mounted!"));
+  #else
+    Serial.println(F("The MT8870 chip, crystal, C1, C6, R6, R9 and R11 may not be mounted"));
+  #endif
     Serial.println(F("Initializing DFPlayer..."));
   #endif
   while (!myDFPlayer.begin(mySoftwareSerial, /*isACK = */true, /*doReset = */true)) {  //Use serial to communicate with mp3.
@@ -181,21 +193,27 @@ void setup() {
       }
     }
     nrFolders = sizeof(nrFilesInFolder)/sizeof(int);
-    #ifdef DEBUG  
-      Serial.print(F("nrFolders="));
-      Serial.println(nrFolders);
-      for (folderNr=0; folderNr<10; folderNr++) {
-        Serial.print(F("nrFilesInFolder["));
-        Serial.print(folderNr);
-        Serial.print(F("] = "));
-        Serial.println(nrFilesInFolder[folderNr]);
-      }
-    #endif
+  #else
+    // Don't inventarise, just assume...
+    nrFolders = 10;
+    for (folderNr=0; folderNr<=10; folderNr++) {
+      nrFilesInFolder[folderNr] = 10;
+    }
   #endif
+  #ifdef DEBUG  
+    Serial.print(F("nrFolders="));
+    Serial.println(nrFolders);
+    for (folderNr=0; folderNr<10; folderNr++) {
+      Serial.print(F("nrFilesInFolder["));
+      Serial.print(folderNr);
+      Serial.print(F("] = "));
+      Serial.println(nrFilesInFolder[folderNr]);
+    }
+  #endif  
 
   // Init LEDs...
   digitalWrite(led_dial_play, HIGH); // Off!
-  digitalWrite(led_playing, HIGH);  // Off!
+  digitalWrite(led_playing, HIGH);   // Off!
   digitalWrite(led_config, LOW);     // Off!
 
   #ifdef DEBUG
@@ -265,6 +283,7 @@ void loop() {
       #endif
       #endif
 
+#ifdef DO_DTMF
       if (digitalRead(input_std)==HIGH) {
         if (!dialing) { // Start dial cycle...
           #ifdef DEBUG
@@ -306,7 +325,7 @@ void loop() {
         dialingTimeout = millis(); // Keep resetting timer during dialing...
 
       } else { // Pulse dialing phase...
-
+#endif
         // Read possible pulses from rotary dial...
         digitalWrite(led_config, LOW);  // Turn off Util/Config LED...
 
@@ -327,7 +346,7 @@ void loop() {
               if (gpioStatePulse==HIGH) {
                 // The standard pulse length for pulse dialing is 60 milliseconds (ms) on and  
                 // 40ms off for each pulse, with an inter-digit pause of 700ms between digits
-                delay(35); 
+                delay(PULSE_SEPARATION); 
                 if (digitalRead(input_pulse)==LOW) { // If it is NOT the longer Hook down pulse (>100ms)
                   pulseCount++;
                   if (!dialing) { // Start dial cycle...
@@ -348,7 +367,7 @@ void loop() {
           lastGpioStatePulse = gpioStatePulse;
 
           // Time-out between pulse dialed numbers...
-          if (pulseCounting && (millis() - debounceTimePulse) > 300) {
+          if (pulseCounting && (millis() - debounceTimePulse) > DIAL_TIMEOUT) {
             pulseCounting = false;
             if (pulseCount>0) {
               #ifdef DEBUG
@@ -378,9 +397,12 @@ void loop() {
           }
 
         }
+#ifdef DO_DTMF
       }
+#endif
 
       // Detecting if dialing phase has ended...
+      // ToDo: shorter timeout when DTFM dialling!
       if (dialing && ((millis() - dialingTimeout) > 2500)) {
         // Dial time out reached...
         #ifdef DEBUG
