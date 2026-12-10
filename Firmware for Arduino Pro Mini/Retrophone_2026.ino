@@ -38,7 +38,7 @@
 // #define DO_ANALOG_BUSY  // Read MP3 player 'busy' not digitally from D12 but analog from A6
 
 #define BlinkTime 10000     // Blink time of the yellow LED during the dial phase
-#define PULSE_SEPARATION 30 // Separation time between individual pulses while pulse dialing (may be slightly increased during DEBUG)
+#define PULSE_SEPARATION 40 // Separation time between individual pulses while pulse dialing (may be slightly increased during DEBUG)
 #define DIAL_TIMEOUT 350    // Dial time out after last pulse when the dial phase is considered done
 
 #define input_hook     3    // Receiver picked up: hook off (HIGH active)
@@ -71,10 +71,10 @@
 #define input_busy 12
 #endif
 
-unsigned long debounceTimeHook  = 0; // Debounce time for this button/pin...
-unsigned long debounceTimePulse = 0; // Debounce time for this button/pin...
-unsigned long dialingTimeout = 0;     // To keep track of dialing time out...
-unsigned long debounceDelay = 50;      // Global debounce time...
+unsigned long debounceTimeHook  = 0;  // Debounce time for this button/pin...
+unsigned long debounceTimePulse = 0;  // Debounce time for this button/pin...
+unsigned long dialingTimeout    = 0;  // To keep track of dialing time out...
+unsigned long debounceDelay     = 30; // Global debounce time...
 
 bool hookUp = false;
 bool dialing = false;
@@ -222,37 +222,7 @@ void setup() {
 }
 
 void loop() {
-  // Read 'Hook' state...
-  hookSwitchState = digitalRead(input_hook);  
-  if (hookSwitchState != lastHookState) {
-    debounceTimeHook = millis();
-  }
-  if ((millis() - debounceTimeHook) > debounceDelay) {
-    if (hookSwitchState != hookState) {
-      hookState = hookSwitchState;
-      if (hookState == HIGH) {
-        #ifdef DEBUG
-          Serial.println(F("Receiver was picked up..."));
-        #endif
-        hookUp = true;
-        digitalWrite(led_dial_play, LOW); // Turn on LED...
-        bankNr = -1;
-        nrsDialed = 0;
-        // Output dial tone...
-        myDFPlayer.play(1);
-      } else {
-        #ifdef DEBUG
-          Serial.println(F("Receiver is put back..."));
-        #endif
-        hookUp = false;
-        dialing = false;
-        myDFPlayer.stop(); // End dial tone...
-        digitalWrite(led_dial_play, HIGH); // Turn off LED...
-        digitalWrite(led_playing, HIGH);  // Turn off LED...
-      }
-    }
-  }
-  lastHookState = hookSwitchState;
+  checkHookState(); // Read 'Hook' state...
 
   #ifdef DEBUG
   #ifdef DO_FLASH
@@ -331,7 +301,7 @@ void loop() {
 
         pulseCounting = true;
         while (pulseCounting == true) {
-        
+
           gpioStatePulse = digitalRead(input_pulse);
           if (gpioStatePulse == HIGH)
             digitalWrite(led_config, HIGH);  // Turn on Util/Config LED...
@@ -507,4 +477,39 @@ void printDetail(uint8_t type, int value) {
     default:
       break;
   }
+}
+
+void checkHookState() {
+  // Read 'Hook' state...
+  hookSwitchState = digitalRead(input_hook);
+
+  if (hookSwitchState != lastHookState) {
+    debounceTimeHook = millis();
+  }
+  if ((millis() - debounceTimeHook) > debounceDelay) {
+    if (hookSwitchState != hookState) {
+      hookState = hookSwitchState;
+      if (hookState == HIGH) {
+        #ifdef DEBUG
+          Serial.println(F("Receiver was picked up..."));
+        #endif
+        hookUp = true;
+        digitalWrite(led_dial_play, LOW); // Turn on LED...
+        bankNr = -1;
+        nrsDialed = 0;
+        // Output dial tone...
+        myDFPlayer.play(1);
+      } else {
+        #ifdef DEBUG
+          Serial.println(F("Receiver is put back..."));
+        #endif
+        hookUp = false;
+        dialing = false;
+        myDFPlayer.stop(); // End dial tone...
+        digitalWrite(led_dial_play, HIGH); // Turn off LED...
+        digitalWrite(led_playing, HIGH);  // Turn off LED...
+      }
+    }
+  }
+  lastHookState = hookSwitchState;
 }
